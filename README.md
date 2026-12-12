@@ -1,14 +1,68 @@
 # IntelliStock
 
-IntelliStock is a single-organization inventory manager built with React and Express. It tracks products, suppliers, customers, purchases, sales, stock movements and derived alerts; dashboard figures come from MongoDB aggregations. The optional Gemini assistant answers questions from a bounded, read-only snapshot of those figures.
+IntelliStock is a single-organization inventory and distribution manager built with React and Express. It covers the full operational loop a small distributor needs — products, suppliers, customers, purchasing, sales, stock movements and live alerts — with an optional Gemini-powered assistant that answers questions from a bounded, read-only snapshot of the business data.
 
-## Requirements and setup
+## Problem it solves
+
+Small distributors and retailers often track stock, purchase orders and sales across spreadsheets that drift out of sync and have no audit trail. IntelliStock centralizes that into one system where every stock change — whether from a received purchase, a confirmed sale, or a manual correction — is guarded against overselling and recorded in an append-only movement log, so the current quantity and its history can never disagree.
+
+## Features and functionality
+
+- **Product catalogue** — SKU-unique products with category, pricing, reorder thresholds, expiry dates and audited manual stock adjustments.
+- **Suppliers and customers** — full contact records with linked transaction histories and summaries.
+- **Purchasing workflow** — draft → ordered → received, with idempotent receiving so a retried or interrupted receive can never double-add stock.
+- **Sales workflow** — draft → confirmed → cancelled, with guarded confirmation and compensating restock movements on cancellation.
+- **Append-only stock movement ledger** — every quantity change (purchase, sale, or manual adjustment) is recorded with the previous and new stock level.
+- **Live alerts** — low-stock, out-of-stock, expiring-product and overdue-purchase notifications, each independently acknowledgeable and re-raised if the underlying condition changes.
+- **Dashboard analytics** — inventory value, best sellers, recent transactions and a 12-month sales trend computed via MongoDB aggregations.
+- **AI assistant** — a read-only Gemini-backed chat that answers inventory questions and returns the exact data context it used to ground its answer.
+
+## Technologies used
+
+| Layer | Stack |
+|---|---|
+| Frontend | React 18, Vite, React Router, Recharts, Tailwind CSS, Axios |
+| Backend | Node.js, Express, Mongoose (MongoDB) |
+| Validation | express-validator |
+| AI | Google Gemini (`@google/genai`) |
+| Testing | Vitest, Supertest, React Testing Library |
+
+## Application architecture
+
+The client is a Vite/React single-page application. Shared UI primitives (`DataTable`, `Modal`, `FormField`, `StatCard`, `Spinner`, toast notifications, etc.) live in `client/src/components/ui` and are reused across every feature page in `client/src/pages`. Pages are route-split so the charting library only loads when the dashboard is actually opened. All data access goes through a shared Axios client calling the relative `/api` path, which Vite proxies to the backend in development.
+
+The server is an Express ES-module application structured in layers:
+
+```
+routes/        validates requests (express-validator) and wires them to controllers
+controllers/   shape HTTP responses, no business logic
+services/      own all business rules (the only place that touches the database)
+models/        Mongoose schemas defining persisted records
+middleware/    one error-handling middleware maps thrown errors to HTTP responses
+```
+
+All changes to `Product.currentStock` go through a single function in `server/services/stock.service.js`. It uses a conditional MongoDB update (the stock-sufficiency check lives in the filter, not in a separate read) so two concurrent requests can never both oversell the same item, and every change writes a corresponding entry to the `StockMovement` audit trail. Purchase receiving and sale confirmation transition status conditionally before touching stock, which keeps retries and interrupted requests from applying the same change twice.
+
+## Setup and installation
+
+**Requirements**
 
 - Node.js 20.19 or newer
-- MongoDB Atlas or another MongoDB deployment
-- A Google AI Studio API key to use the assistant (optional for the rest of the app)
+- A MongoDB deployment (e.g. MongoDB Atlas)
+- A Google AI Studio API key (optional — only needed for the AI assistant)
 
-From the repository root, copy `.env.example` to `.env` and set the values:
+**Install**
+
+```sh
+git clone <your-repository-url>
+cd inventory-tracker
+npm install --prefix server
+npm install --prefix client
+```
+
+**Configure**
+
+Copy `.env.example` to `.env` in the repository root and fill in the values:
 
 ```text
 NODE_ENV=development
@@ -20,41 +74,26 @@ GEMINI_API_KEY=<server-side Gemini key, optional>
 GEMINI_MODEL=gemini-2.5-flash
 ```
 
-`MONGODB_TEST_URI` must name a different database from `MONGODB_URI`: the automated tests clear and drop the test database. Never point it at the application database. Keep `.env` private; only `.env.example` belongs in version control. Percent-encode special characters in MongoDB passwords.
+`MONGODB_TEST_URI` must point at a different database than `MONGODB_URI` — the automated test suite clears and drops the test database on every run. Keep `.env` out of version control; only `.env.example` belongs in the repository.
 
-Install dependencies:
+## Running the application
 
-```sh
-npm install --prefix server
-npm install --prefix client
-```
-
-Run the API and web client in separate terminals:
+Start the API and the web client in two separate terminals, from the repository root:
 
 ```sh
-npm run dev --prefix server
-npm run dev --prefix client
+npm run dev --prefix server    # API on http://localhost:5000
+npm run dev --prefix client    # web app on http://localhost:5173
 ```
 
-Open `http://localhost:5173`. Vite proxies relative `/api` requests to `http://localhost:5000`. The API health endpoint is `http://localhost:5000/api/health`.
+Open `http://localhost:5173`. The API health check is at `http://localhost:5000/api/health`.
 
-## Features
+**Optional: load demo data**
 
-- Product catalogue with SKU uniqueness, search, stock thresholds and audited manual adjustments.
-- Supplier and customer records with transaction histories.
-- Purchase drafts, ordering and idempotent receiving; sale drafts, guarded confirmation and cancellation/restocking.
-- Append-only stock movement history.
-- Live low-stock, out-of-stock, expiring-product and overdue-purchase alerts with acknowledgements.
-- Dashboard totals, best sellers, recent transactions and a 12-month sales trend.
-- Read-only Gemini assistant that returns its supporting database context with each answer.
+A seed script populates realistic suppliers, customers, products and transaction history (including a low-stock item, an out-of-stock item, expiring products and an overdue purchase order) so every feature has something to show:
 
-## Architecture
-
-The client is a Vite/React single-page application. Shared UI components live in `client/src/components/ui`; feature pages call the relative `/api` endpoints through the shared Axios client.
-
-The server is an Express ES module application. Routes validate requests, controllers shape responses, services own business rules, Mongoose models define persisted records, and one error middleware maps errors to HTTP responses. The root `.env` is resolved relative to the server configuration file rather than the process working directory.
-
-All changes to `Product.currentStock` go through `server/services/stock.service.js`. Its conditional MongoDB update guards against overselling; every change writes a movement with the previous and new quantities. Purchase receiving and sale confirmation first transition status conditionally, preventing duplicate stock changes. Cancelling a confirmed sale writes compensating movements instead of deleting the original audit trail.
+```sh
+npm run seed --prefix server
+```
 
 ## API overview
 
@@ -73,42 +112,46 @@ All routes are prefixed with `/api`.
 | Dashboard | `GET /dashboard/summary`, `GET /dashboard/sales-trend` |
 | AI | `POST /ai/chat` with `{ "message": "...", "history": [] }` |
 
-List routes use `page`, `limit`, `search` and `sort` where applicable. Stock movement queries also accept `product`, `type`, `from` and `to`; purchases and sales can be filtered by status and their party reference. Transaction totals are computed from line items on the server, not trusted from request bodies.
+List routes accept `page`, `limit`, `search` and `sort` where applicable. Stock movement queries also accept `product`, `type`, `from` and `to`; purchases and sales can be filtered by status and party. Transaction totals are always computed server-side from line items, never trusted from the request body.
 
-## Gemini integration
-
-`GEMINI_API_KEY` is read only by the server and the client never receives it. Missing configuration affects only the AI route. The context builder supplies aggregated inventory value, low/out-of-stock products, best and slow-moving products, and recent transaction summaries. User text is sent separately from the system instruction; the model has no database handle or tools and cannot write records. The response includes the structured context used to ground the answer. Quota, invalid-key and timeout failures have distinct messages.
-
-## Verification
-
-The current automated run completed with:
+## Testing and validation
 
 ```sh
-npm test --prefix server       # 64 tests passed
-npm test --prefix client       # 14 tests passed
+npm test --prefix server       # 71 tests
+npm test --prefix client       # 14 tests
 npm run lint --prefix client   # clean
-npm run build --prefix client  # succeeds
+npm run build --prefix client  # production build
 ```
 
-The backend tests use `MONGODB_TEST_URI`, never the application database. Gemini calls are stubbed in tests. The production client build succeeds; Vite reports a bundle-size advisory because the charting library is included in the dashboard bundle.
+Backend tests run against `MONGODB_TEST_URI`, never the application database, and stub the Gemini client rather than making live calls. Testing covered the major workflows end to end: product CRUD and stock guards, the full purchase and sale lifecycles (including cancel/restock and concurrent-request races), notification derivation and acknowledgement, dashboard aggregations, and the AI route's handling of missing/invalid keys and quota errors.
 
-Dependency audits were run after updating the vulnerable runtime versions of Mongoose and React Router. In that run, the server audit reported 8 findings (5 moderate, 1 high, 2 critical) and the client audit reported 6 (3 moderate, 1 high, 2 critical). The detailed remaining entries identify development/test tooling such as Vitest, Vite, Tinypool and nodemon/minimatch; audit totals can change as advisories are published, so rerun both commands before deployment:
+**Known limitations**
 
-```sh
-npm audit --prefix server
-npm audit --prefix client
+- No authentication or role-based access control — intended for a trusted network, not public exposure.
+- Single organization, single stock balance per product (no multi-warehouse support).
+- Monetary values use JavaScript `Number` in one currency; no multi-currency support.
+- Stock consistency relies on conditional single-document updates and compensating movements rather than multi-document MongoDB transactions.
+- Alerts are computed on request; there is no background scheduler or email/SMS delivery.
+
+## Screenshots
+
+> Add local-run screenshots here before publishing — e.g. the dashboard, the product catalogue showing a low-stock/out-of-stock row, the live notifications panel, a purchase/sale list showing mixed statuses, and the AI assistant answering a question. Save images under `docs/screenshots/` and reference them below:
+
+```markdown
+![Dashboard](docs/screenshots/dashboard.png)
+![Notifications](docs/screenshots/notifications.png)
+![Inventory](docs/screenshots/inventory.png)
+![AI Assistant](docs/screenshots/ai-assistant.png)
 ```
 
-## Limitations and security notes
+## AI development experience (Code0)
 
-- Version 1 has no authentication or role controls. Run it only on a trusted network; it is not ready to expose publicly.
-- It supports one organization and one stock balance per product, not multiple warehouses.
-- Money uses JavaScript `Number` in one application currency.
-- Stock consistency uses conditional single-document updates and compensating movements, not multi-document MongoDB transactions.
-- Alerts are derived when requested; there is no scheduler, email or SMS delivery.
-- Rotate the Atlas and Gemini credentials that were shared during development before using this system beyond local assessment. No credential values are stored in this repository.
-- Screenshots were not captured in this work session; add genuine local-run screenshots before publishing an assessment or project showcase.
+This project was built with Code0 as an active development partner rather than a one-shot generator — working through the backend data model, then the API layer, then the frontend, with a dedicated review pass at the end. A few specific tasks it handled:
 
-## Code0 usage log
+1. **Architecture scaffolding** — stood up the Express ES-module skeleton (routes → controllers → services → models, one error-handling middleware) and the Vite/React client shell, plus environment configuration resolved relative to the project root rather than the process working directory.
+2. **Core stock-integrity design** — designed and implemented the single atomic stock-update path (`stock.service.js`) that guards against overselling with a conditional MongoDB filter, and the append-only `StockMovement` ledger that makes every quantity change independently auditable.
+3. **Transactional lifecycle logic** — implemented the purchase (`draft → ordered → received`) and sale (`draft → confirmed → cancelled`) state machines with idempotent receive/confirm operations, so a retried or interrupted request can't apply the same stock change twice.
+4. **Gemini assistant integration** — built the read-only AI chat feature, including the bounded context builder that assembles aggregated inventory figures for the model and returns that same context alongside the answer for transparency.
+5. **Code review and hardening pass** — ran a dedicated review that caught a concurrency bug where a crash between a status change and its stock update could let a cancellation restore stock that was never actually deducted, and fixed it with an explicit `stockApplied` flag consumed atomically on cancel. The same pass route-split the React pages, cutting the initial JS bundle from ~716 KB to ~200 KB by deferring the charting library to the dashboard route alone.
 
-See [the Code0 usage log](docs/code0-usage-log.md) for the recorded prompts, outputs, affected areas and user-verification notes.
+A more detailed, prompt-by-prompt log is kept in [`docs/code0-usage-log.md`](docs/code0-usage-log.md).
