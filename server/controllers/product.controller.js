@@ -1,31 +1,7 @@
-import { validationResult } from 'express-validator';
-
 import * as productService from '../services/product.service.js';
 import { applyStockChange } from '../services/stock.service.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { ApiError } from '../utils/ApiError.js';
-
-/**
- * Turns express-validator's result into the same error shape as everything else.
- *
- * A bad path parameter and a bad payload are different failures: `/products/xyz`
- * is a malformed request line (400), while a well-formed URL carrying an invalid
- * body is unprocessable (422). Collapsing both into one status would make a
- * typo'd id look like a validation problem with the data.
- */
-export function assertValid(req) {
-  const result = validationResult(req);
-  if (result.isEmpty()) return;
-
-  const errors = result.array();
-  const status = errors.some((e) => e.location === 'params') ? 400 : 422;
-
-  throw new ApiError(
-    status,
-    'Validation failed',
-    errors.map((e) => ({ field: e.path, message: e.msg })),
-  );
-}
+import { assertValid } from '../utils/validate.js';
 
 export const list = asyncHandler(async (req, res) => {
   const { items, pagination } = await productService.listProducts(req.query);

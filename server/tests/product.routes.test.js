@@ -198,17 +198,14 @@ describe('DELETE /api/products/:id', () => {
   it('refuses to delete a product referenced by a sale, and keeps it', async () => {
     const product = await Product.create(validProduct);
 
-    // Register a minimal Sale model to stand in for Phase 6. The service looks
-    // models up on the mongoose registry, so this is exactly what it will see.
-    const Sale =
-      mongoose.models.Sale ??
-      mongoose.model(
-        'Sale',
-        new mongoose.Schema({
-          items: [{ product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' } }],
-        }),
-      );
-    await Sale.create({ items: [{ product: product._id }] });
+    const Sale = mongoose.models.Sale;
+    await Sale.create({
+      saleNumber: 'SALE-DELETE-1',
+      customer: new mongoose.Types.ObjectId(),
+      items: [{ product: product._id, quantity: 1, unitPrice: 1 }],
+      subtotal: 1,
+      total: 1,
+    });
 
     const res = await request(app).delete(`/api/products/${product._id}`);
 

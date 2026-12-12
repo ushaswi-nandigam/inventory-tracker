@@ -1,49 +1,64 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
 
 import Layout from './components/Layout.jsx';
 import PhasePlaceholder from './components/PhasePlaceholder.jsx';
-import Dashboard from './pages/Dashboard.jsx';
+import Spinner from './components/ui/Spinner.jsx';
+import ToastProvider from './components/ui/ToastProvider.jsx';
 
-/** Modules that arrive in later phases, each with the phase that delivers it. */
-const upcoming = [
-  ['inventory', 'Inventory', 'Phase 3', 'Products, SKUs, stock levels and reorder points.'],
-  ['suppliers', 'Suppliers', 'Phase 4', 'Supplier records, contacts and purchase history.'],
-  ['customers', 'Customers', 'Phase 4', 'Customer records and transaction history.'],
-  ['purchases', 'Purchases', 'Phase 5', 'Purchase orders, receiving and stock increases.'],
-  ['sales', 'Sales', 'Phase 6', 'Sales orders, stock deduction and cancellations.'],
-  ['stock-movements', 'Stock Movements', 'Phase 7', 'The audit trail of every stock change.'],
-  ['notifications', 'Notifications', 'Phase 7', 'Low-stock, out-of-stock and expiry alerts.'],
-  ['ai-assistant', 'AI Assistant', 'Phase 9', 'Ask questions about your real inventory data.'],
-  ['settings', 'Settings', 'Phase 10', 'Organisation and application preferences.'],
-];
+/**
+ * Pages are route-split. Recharts alone is most of the bundle, and only the
+ * dashboard needs it — loading it eagerly made every first paint pay for a
+ * chart library the visitor may never see.
+ */
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Inventory = lazy(() => import('./pages/Inventory.jsx'));
+const Suppliers = lazy(() => import('./pages/Suppliers.jsx'));
+const Customers = lazy(() => import('./pages/Customers.jsx'));
+const Purchases = lazy(() => import('./pages/Purchases.jsx'));
+const Sales = lazy(() => import('./pages/Sales.jsx'));
+const StockMovements = lazy(() => import('./pages/StockMovements.jsx'));
+const Notifications = lazy(() => import('./pages/Notifications.jsx'));
+const Settings = lazy(() => import('./pages/Settings.jsx'));
+const AIAssistant = lazy(() => import('./pages/AIAssistant.jsx'));
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<Dashboard />} />
-          {upcoming.map(([path, title, phase, description]) => (
+      <ToastProvider>
+        <Routes>
+          <Route element={<Layout />}>
             <Route
-              key={path}
-              path={path}
               element={
-                <PhasePlaceholder title={title} phase={phase} description={description} />
+                <Suspense fallback={<Spinner label="Loading…" />}>
+                  <Outlet />
+                </Suspense>
+              }
+            >
+              <Route index element={<Dashboard />} />
+              <Route path="inventory" element={<Inventory />} />
+              <Route path="suppliers" element={<Suppliers />} />
+              <Route path="customers" element={<Customers />} />
+              <Route path="purchases" element={<Purchases />} />
+              <Route path="sales" element={<Sales />} />
+              <Route path="stock-movements" element={<StockMovements />} />
+              <Route path="notifications" element={<Notifications />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="ai-assistant" element={<AIAssistant />} />
+            </Route>
+            <Route
+              path="*"
+              element={
+                <PhasePlaceholder
+                  title="Page not found"
+                  phase="—"
+                  description="That route does not exist. Use the sidebar to navigate."
+                />
               }
             />
-          ))}
-          <Route
-            path="*"
-            element={
-              <PhasePlaceholder
-                title="Page not found"
-                phase="—"
-                description="That route does not exist. Use the sidebar to navigate."
-              />
-            }
-          />
-        </Route>
-      </Routes>
+          </Route>
+        </Routes>
+      </ToastProvider>
     </BrowserRouter>
   );
 }

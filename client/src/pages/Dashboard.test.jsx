@@ -1,52 +1,71 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
+import api from '../api/client.js';
 import Dashboard from './Dashboard.jsx';
-import { getHealth } from '../api/client.js';
 
 vi.mock('../api/client.js', () => ({
-  getHealth: vi.fn(),
-  toErrorMessage: (err) => err.message,
+  default: { get: vi.fn() },
+  toErrorMessage: (error) => error.message,
 }));
+
+vi.mock('recharts', () => ({
+  Bar: () => null,
+  BarChart: () => null,
+  CartesianGrid: () => null,
+  Line: () => null,
+  LineChart: () => null,
+  ResponsiveContainer: ({ children }) => children,
+  Tooltip: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+}));
+
+const summary = {
+  totalProducts: 3,
+  totalInventoryQuantity: 18,
+  totalInventoryValue: 120,
+  lowStockCount: 1,
+  outOfStockCount: 1,
+  totalSales: 2,
+  totalSalesValue: 75,
+  totalPurchases: 1,
+  totalPurchasesValue: 40,
+  bestSellingProducts: [],
+  recentTransactions: [],
+};
 
 describe('Dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('shows the real backend status returned by /api/health', async () => {
-    getHealth.mockResolvedValue({
-      environment: 'development',
-      database: { readyState: 1, state: 'connected' },
-      config: { geminiKeyConfigured: true, geminiModel: 'gemini-2.5-flash' },
-    });
+  it('renders live dashboard totals returned by the API', async () => {
+    api.get.mockImplementation((path) =>
+      Promise.resolve({
+        data: {
+          data: path.endsWith('summary')
+            ? summary
+            : [{ year: 2026, month: 12, sales: 2, revenue: 75 }],
+        },
+      }),
+    );
 
     render(<Dashboard />);
 
-    expect(await screen.findByText('connected')).toBeInTheDocument();
-    expect(screen.getByText('gemini-2.5-flash')).toBeInTheDocument();
-    expect(screen.getByText('configured')).toBeInTheDocument();
+    expect(await screen.findByText('18')).toBeInTheDocument();
+    expect(screen.getByText('$120.00')).toBeInTheDocument();
+    expect(screen.getByText('Confirmed sales')).toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/dashboard/summary');
+    expect(api.get).toHaveBeenCalledWith('/dashboard/sales-trend');
   });
 
-  it('reports a disconnected database rather than implying success', async () => {
-    getHealth.mockResolvedValue({
-      environment: 'development',
-      database: { readyState: 0, state: 'disconnected' },
-      config: { geminiKeyConfigured: false, geminiModel: 'gemini-2.5-flash' },
-    });
+  it('surfaces API errors instead of showing empty totals', async () => {
+    api.get.mockRejectedValue(new Error('Cannot reach the API.'));
 
     render(<Dashboard />);
 
-    expect(await screen.findByText('disconnected')).toBeInTheDocument();
-    expect(screen.getByText('not set')).toBeInTheDocument();
-  });
-
-  it('surfaces an unreachable API as an error, not an empty dashboard', async () => {
-    getHealth.mockRejectedValue(new Error('Cannot reach the API.'));
-
-    render(<Dashboard />);
-
-    expect(await screen.findByText('Cannot reach the API')).toBeInTheDocument();
+    expect(await screen.findByText('Dashboard unavailable')).toBeInTheDocument();
     expect(screen.getByText('Cannot reach the API.')).toBeInTheDocument();
   });
 });

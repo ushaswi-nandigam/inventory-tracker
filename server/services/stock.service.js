@@ -41,7 +41,7 @@ export async function applyStockChange({
   const product = await Product.findOneAndUpdate(
     filter,
     { $inc: { currentStock: delta } },
-    { new: true },
+    { returnDocument: 'after' },
   );
 
   if (!product) {

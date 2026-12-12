@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 
 import { Product } from '../models/Product.js';
 import { ApiError } from '../utils/ApiError.js';
+import { buildSearchFilter, paginationMeta, parseListOptions } from '../utils/pagination.js';
 
 /** Fields a client may set. currentStock is absent on purpose — see below. */
 const WRITABLE_FIELDS = [
@@ -30,12 +31,6 @@ function pickWritable(body) {
   return payload;
 }
 
-export function parseListOptions(query = {}) {
-  const page = Math.max(1, Number.parseInt(query.page, 10) || 1);
-  const limit = Math.min(100, Math.max(1, Number.parseInt(query.limit, 10) || 20));
-  return { page, limit, skip: (page - 1) * limit, sort: query.sort ?? '-createdAt' };
-}
-
 export async function listProducts(query = {}) {
   const { page, limit, skip, sort } = parseListOptions(query);
 
@@ -43,23 +38,15 @@ export async function listProducts(query = {}) {
   if (query.category) filter.category = query.category;
   if (query.isActive !== undefined) filter.isActive = query.isActive !== 'false';
 
-  if (query.search) {
-    // Regex rather than $text so partial SKU fragments match ("WID" finds
-    // "WIDGET-001"); $text only matches whole terms.
-    const escaped = String(query.search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pattern = new RegExp(escaped, 'i');
-    filter.$or = [{ name: pattern }, { sku: pattern }];
-  }
+  const search = buildSearchFilter(query.search, ['name', 'sku']);
+  if (search) Object.assign(filter, search);
 
   const [items, total] = await Promise.all([
     Product.find(filter).sort(sort).skip(skip).limit(limit),
     Product.countDocuments(filter),
   ]);
 
-  return {
-    items,
-    pagination: { page, limit, total, pages: Math.ceil(total / limit) || 1 },
-  };
+  return { items, pagination: paginationMeta({ page, limit, total }) };
 }
 
 export async function getProductById(id) {
@@ -74,7 +61,7 @@ export async function createProduct(body) {
 
 export async function updateProduct(id, body) {
   const product = await Product.findByIdAndUpdate(id, pickWritable(body), {
-    new: true,
+    returnDocument: 'after',
     runValidators: true,
   });
   if (!product) throw ApiError.notFound('Product not found');
@@ -122,7 +109,11 @@ export async function deleteProduct(id) {
 }
 
 export async function deactivateProduct(id) {
-  const product = await Product.findByIdAndUpdate(id, { isActive: false }, { new: true });
+  const product = await Product.findByIdAndUpdate(
+    id,
+    { isActive: false },
+    { returnDocument: 'after' },
+  );
   if (!product) throw ApiError.notFound('Product not found');
   return product;
 }
