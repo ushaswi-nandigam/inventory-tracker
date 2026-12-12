@@ -20,6 +20,9 @@ export const env = {
   port: Number(process.env.PORT ?? 5000),
   clientUrl: process.env.CLIENT_URL ?? 'http://localhost:5173',
   mongodbUri: process.env.MONGODB_URI ?? '',
+  // Separate database on the same cluster, used only by the test suite.
+  // Tests drop collections, so they must never point at MONGODB_URI.
+  mongodbTestUri: process.env.MONGODB_TEST_URI ?? '',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
 };
