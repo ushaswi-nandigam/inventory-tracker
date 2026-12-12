@@ -71,7 +71,7 @@ CLIENT_URL=http://localhost:5173
 MONGODB_URI=<application database URI>
 MONGODB_TEST_URI=<different database URI used only by tests>
 GEMINI_API_KEY=<server-side Gemini key, optional>
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 `MONGODB_TEST_URI` must point at a different database than `MONGODB_URI` — the automated test suite clears and drops the test database on every run. Keep `.env` out of version control; only `.env.example` belongs in the repository.
@@ -135,14 +135,25 @@ Backend tests run against `MONGODB_TEST_URI`, never the application database, an
 
 ## Screenshots
 
-> Add local-run screenshots here before publishing — e.g. the dashboard, the product catalogue showing a low-stock/out-of-stock row, the live notifications panel, a purchase/sale list showing mixed statuses, and the AI assistant answering a question. Save images under `docs/screenshots/` and reference them below:
+All screenshots below are from a local run against the seeded demo data (`npm run seed --prefix server`).
 
-```markdown
+**Dashboard** — inventory totals, best sellers and the sales trend.
 ![Dashboard](docs/screenshots/dashboard.png)
-![Notifications](docs/screenshots/notifications.png)
+
+**Inventory** — product catalogue, with the out-of-stock and low-stock rows the seed data produces.
 ![Inventory](docs/screenshots/inventory.png)
+
+**Notifications** — the five live alerts derived from current data: out-of-stock, low-stock, two expiring products and one overdue purchase.
+![Notifications](docs/screenshots/notifications.png)
+
+**Purchases** — draft, ordered and received purchases together.
+![Purchases](docs/screenshots/purchases.png)
+
+**Sales** — draft, confirmed and cancelled sales together.
+![Sales](docs/screenshots/sales.png)
+
+**AI Assistant** — a grounded answer with the exact database figures used to produce it.
 ![AI Assistant](docs/screenshots/ai-assistant.png)
-```
 
 ## AI development experience (Code0)
 

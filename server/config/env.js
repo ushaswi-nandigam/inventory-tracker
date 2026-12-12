@@ -24,7 +24,7 @@ export const env = {
   // Tests drop collections, so they must never point at MONGODB_URI.
   mongodbTestUri: process.env.MONGODB_TEST_URI ?? '',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
-  geminiModel: process.env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+  geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
 };
 
 export const isProduction = env.nodeEnv === 'production';
