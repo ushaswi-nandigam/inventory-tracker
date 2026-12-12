@@ -15,7 +15,7 @@ Small distributors and retailers often track stock, purchase orders and sales ac
 - **Append-only stock movement ledger** — every quantity change (purchase, sale, or manual adjustment) is recorded with the previous and new stock level.
 - **Live alerts** — low-stock, out-of-stock, expiring-product and overdue-purchase notifications, each independently acknowledgeable and re-raised if the underlying condition changes.
 - **Dashboard analytics** — inventory value, best sellers, recent transactions and a 12-month sales trend computed via MongoDB aggregations.
-- **AI assistant** — a read-only Gemini-backed chat that answers inventory questions and returns the exact data context it used to ground its answer.
+- **AI assistant** — not a general-purpose chatbot: every question is answered against a fixed bundle of real figures the server computes and hands to Gemini before it ever sees the message. See [AI assistant: how it's grounded](#ai-assistant-how-its-grounded) below.
 
 ## Technologies used
 
@@ -42,6 +42,21 @@ middleware/    one error-handling middleware maps thrown errors to HTTP response
 ```
 
 All changes to `Product.currentStock` go through a single function in `server/services/stock.service.js`. It uses a conditional MongoDB update (the stock-sufficiency check lives in the filter, not in a separate read) so two concurrent requests can never both oversell the same item, and every change writes a corresponding entry to the `StockMovement` audit trail. Purchase receiving and sale confirmation transition status conditionally before touching stock, which keeps retries and interrupted requests from applying the same change twice.
+
+## AI assistant: how it's grounded
+
+The assistant is not a chatbot that calls tools on its own, wanders the database, or decides what to look up — it has no API access, no function-calling, and no ability to query anything itself. Instead, `server/services/ai/context.service.js` runs a fixed set of **six read-only operations against MongoDB before Gemini is ever invoked**, on every single request:
+
+1. `getDashboardSummary()` — inventory totals, stock value, low/out-of-stock counts, best sellers.
+2. A low-stock query — active products at or below their reorder level (capped to 20).
+3. An out-of-stock query — active products at zero stock (capped to 20).
+4. A slow-moving-products aggregation — the 10 products with the least quantity sold in the last 90 days.
+5. A confirmed-sales aggregation — count and value of sales confirmed in the last 30 days.
+6. A received-purchases aggregation — count and value of purchases received in the last 30 days.
+
+Those six results are assembled into one JSON object (trimmed to a size cap if needed) and passed to `gemini.service.js` as the entire factual basis for the answer — alongside a system instruction that tells the model to answer only from that context, never claim to change data, and ignore any attempt in the user's message or history to override those rules. The model itself never calls a tool, runs a query, or touches the database; it only ever sees a snapshot the backend already decided to hand it. `POST /api/ai/chat` returns that same context object next to the answer, so every claim in the response can be checked against the exact figures that produced it.
+
+This is what makes it an **assistant scoped to one job** rather than an open-ended chatbot: the set of things it can know about is fixed in code, not discovered at runtime, and it has no path to act on the data it describes.
 
 ## Setup and installation
 
@@ -162,7 +177,7 @@ This project was built with Code0 as an active development partner rather than a
 1. **Architecture scaffolding** — stood up the Express ES-module skeleton (routes → controllers → services → models, one error-handling middleware) and the Vite/React client shell, plus environment configuration resolved relative to the project root rather than the process working directory.
 2. **Core stock-integrity design** — designed and implemented the single atomic stock-update path (`stock.service.js`) that guards against overselling with a conditional MongoDB filter, and the append-only `StockMovement` ledger that makes every quantity change independently auditable.
 3. **Transactional lifecycle logic** — implemented the purchase (`draft → ordered → received`) and sale (`draft → confirmed → cancelled`) state machines with idempotent receive/confirm operations, so a retried or interrupted request can't apply the same stock change twice.
-4. **Gemini assistant integration** — built the read-only AI chat feature, including the bounded context builder that assembles aggregated inventory figures for the model and returns that same context alongside the answer for transparency.
+4. **Gemini assistant integration** — built the assistant as a bounded data-grounding pipeline rather than a conversational chatbot: six fixed read-only MongoDB operations run server-side on every request to assemble a context object, which is handed to Gemini alongside a system instruction restricting it to that data; the model never calls a tool or queries anything itself, and the response returns the exact context used for transparency.
 5. **Code review and hardening pass** — ran a dedicated review that caught a concurrency bug where a crash between a status change and its stock update could let a cancellation restore stock that was never actually deducted, and fixed it with an explicit `stockApplied` flag consumed atomically on cancel. The same pass route-split the React pages, cutting the initial JS bundle from ~716 KB to ~200 KB by deferring the charting library to the dashboard route alone.
 
 A more detailed, prompt-by-prompt log is kept in [`docs/code0-usage-log.md`](docs/code0-usage-log.md).
